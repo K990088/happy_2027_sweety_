@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>Happy New Year 2027, sweety</title>
+  <meta name="description" content="A little coding wish made just for you — Happy New Year 2027, sweety. @coder.ksl" />
+  <meta property="og:title" content="Happy New Year 2027, sweety ✨" />
+  <meta property="og:description" content="Tap to watch your New Year 2027 fireworks & coding wish." />
+  <meta property="og:type" content="website" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      color: #f5f2e9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "DejaVu Sans", sans-serif;
+      overflow: hidden;
+    }
+    .viewport {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 35%, #0c1020 0%, #020308 55%, #000 100%);
+    }
+    #reel {
+      display: block;
+      width: min(100vw, calc(100dvh * 9 / 16));
+      height: min(100dvh, calc(100vw * 16 / 9));
+      background: #000;
+      box-shadow: 0 0 80px rgba(0, 0, 0, 0.9);
+      cursor: pointer;
+    }
+    .controls {
+      position: fixed;
+      left: 50%;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 999px;
+      background: rgba(12, 15, 26, 0.72);
+      border: 1px solid rgba(255, 218, 130, 0.22);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      z-index: 20;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+    .controls.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(-50%) translateY(10px);
+    }
+    .btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f4f1ea;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1;
+      padding: 8px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.13); border-color: rgba(255, 220, 140, 0.45); }
+    .btn:active { transform: scale(0.96); }
+    .btn.primary {
+      background: linear-gradient(135deg, #ffd46b, #f0a830);
+      color: #161105;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .btn.primary:hover { filter: brightness(1.06); }
+    .mono { font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <div class="viewport">
+    <canvas id="reel" width="1080" height="1920" aria-label="Happy New Year 2027 sweety animation"></canvas>
+  </div>
+
+  <div id="controls" class="controls" role="toolbar" aria-label="Animation controls">
+    <button id="playBtn" type="button" class="btn primary">Pause</button>
+    <button id="replayBtn" type="button" class="btn">Replay</button>
+    <button id="cdBtn" type="button" class="btn mono">3..1</button>
+    <button id="shareBtn" type="button" class="btn">Share</button>
+  </div>
+
+  <script>
+  (() => {
+    // =====================================================
+    // Easy Customization (edit here anytime on GitHub!)
+    // =====================================================
+    const CONFIG = {
+      title: 'Happy New Year',
+      year: '2027',
+      wishName: 'sweety',
+      handle: '@coder.ksl',
+      brandLabel: 'CoderKSL',
+      filename: 'happy_2027.py',
+      defaultCountdown: 3, // 3 or 5
+    };
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('to')) CONFIG.wishName = params.get('to').slice(0, 24);
+    let countdownSec = params.get('cd') === '5' ? 5 : CONFIG.defaultCountdown;
+
+    const W = 1080;
+    const H = 1920;
+    const HORIZON_Y = 900;
+    const WATER_BOT = 1152;
+    const WATER_H = WATER_BOT - HORIZON_Y;
+    const TAIL_AFTER_MIDNIGHT = 11.4;
+    let totalDur = countdownSec + TAIL_AFTER_MIDNIGHT;
+
+    const canvas = document.getElementById('reel');
+    const ctx = canvas.getContext('2d');
+    const skyCanvas = document.createElement('canvas');
+    skyCanvas.width = W;
+    skyCanvas.height = HORIZON_Y;
+    const sctx = skyCanvas.getContext('2d');
+
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    const clamp = (v, lo = 0, hi = 1) => v < lo ? lo : (v > hi ? hi : v);
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const easeOutCubic = t => { t = clamp(t); return 1 - Math.pow(1 - t, 3); };
+    const smoothstep = (a, b, x) => {
+      const t = clamp((x - a) / (b - a));
+      return t * t * (3 - 2 * t);
+    };
+
+    const SERIF_FONT = 'Georgia, "Times New Roman", "Liberation Serif", "DejaVu Serif", serif';
+    const SCRIPT_FONT = 'italic Georgia, "Palatino Linotype", "Book Antiqua", "Liberation Serif", serif';
+    const MONO_FONT = '"SFMono-Regular", "JetBrains Mono", "Fira Code", Menlo, Consolas, "DejaVu Sans Mono", monospace';
+    const UI_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "DejaVu Sans", sans-serif';
+
+    // ---------- Background Stars ----------
+    const stars = (() => {
+      const rng = mulberry32(202701);
+      const arr = [];
+      for (let i = 0; i < 160; i++) {
+        arr.push({
+          x: rng() * W,
+          y: rng() * (HORIZON_Y - 120),
+          r: 0.7 + rng() * 1.9,
+          phase: rng() * Math.PI * 2,
+          speed: 1.0 + rng() * 2.4,
+          alpha: 0.25 + rng() * 0.65,
+          tint: rng() < 0.22 ? '#ffe9b8' : (rng() < 0.4 ? '#cfe4ff' : '#ffffff'),
+        });
+      }
+      return arr;
+    })();
+
+    // ---------- Dotted City Skyline & Big Ben Clock Tower ----------
+    const skyline = (() => {
+      const rng = mulberry32(992027);
+      const dots = [];
+      const beacons = [];
+      const buildings = [
+        { x: 0, w: 58, h: 118 },
+        { x: 62, w: 52, h: 158 },
+        { x: 222, w: 46, h: 115 },
+        { x: 272, w: 52, h: 132 },
+        { x: 328, w: 58, h: 98 },
+        { x: 390, w: 46, h: 112 },
+        { x: 440, w: 36, h: 78 },
+        { x: 480, w: 60, h: 66 },
+        { x: 544, w: 58, h: 86 },
+        { x: 606, w: 44, h: 118 },
+        { x: 654, w: 54, h: 102 },
+        { x: 712, w: 48, h: 162, spire: 46 },
+        { x: 764, w: 60, h: 136 },
+        { x: 828, w: 54, h: 205, spire: 34 },
+        { x: 886, w: 48, h: 146 },
+        { x: 938, w: 66, h: 180, spire: 28 },
+        { x: 1008, w: 72, h: 126 },
+      ];
+
+      function addDot(x, y, r, color, alpha, twinkle = 0) {
+        dots.push({ x, y, r, color, alpha, phase: rng() * Math.PI * 2, twinkle });
+      }
+
+      for (let x = 0; x <= W; x += 6) {
+        const edge = Math.sin((x / W) * Math.PI);
+        addDot(x + (rng() - 0.5) * 2, HORIZON_Y - 1 + (rng() - 0.5) * 1.5,
+          1.1 + rng() * 0.9, '#e9dfc4', 0.35 + edge * 0.45, 0.25);
+      }
+
+      for (const b of buildings) {
+        const top = HORIZON_Y - b.h;
+        for (let y = HORIZON_Y - 4; y >= top; y -= 6.5) {
+          addDot(b.x, y, 0.95, '#d7dde8', 0.36 + rng() * 0.2);
+          addDot(b.x + b.w, y, 0.95, '#d7dde8', 0.36 + rng() * 0.2);
+        }
+        for (let x = b.x; x <= b.x + b.w; x += 6.5) {
+          addDot(x, top, 1.0, '#eae6d9', 0.42 + rng() * 0.22);
+        }
+        if (b.spire) {
+          const sx = b.x + b.w / 2;
+          for (let y = top; y >= top - b.spire; y -= 5.5) {
+            addDot(sx, y, 0.9, '#e9e2ce', 0.55);
+          }
+          beacons.push({ x: sx, y: top - b.spire, phase: rng() * Math.PI * 2 });
+        }
+        const cols = Math.max(2, Math.floor((b.w - 14) / 11));
+        const rows = Math.max(3, Math.floor((b.h - 14) / 13));
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            if (rng() < 0.36) {
+              const wx = b.x + 8 + c * ((b.w - 16) / Math.max(1, cols - 1));
+              const wy = top + 10 + r * ((b.h - 18) / Math.max(1, rows - 1));
+              const warm = rng();
+              const col = warm < 0.65 ? '#ffd889' : (warm < 0.88 ? '#ffffff' : '#ffba6b');
+              addDot(wx, wy, 1.05 + rng() * 0.9, col, 0.32 + rng() * 0.48, rng() < 0.25 ? 0.5 : 0.08);
+            }
+          }
+        }
+      }
+
+      const bx = 170, shaftW = 64, shaftTop = 672, clockY = 624, belfryTop = 574, spireTipY = 466;
+      const left = bx - shaftW / 2, right = bx + shaftW / 2;
+
+      for (let y = HORIZON_Y - 4; y >= belfryTop; y -= 5.2) {
+        addDot(left, y, 1.15, '#f2e4bd', 0.72);
+        addDot(right, y, 1.15, '#f2e4bd', 0.72);
+        if (y > shaftTop) {
+          addDot(bx - 15, y, 0.75, '#d5c79e', 0.28);
+          addDot(bx, y, 0.75, '#d5c79e', 0.26);
+          addDot(bx + 15, y, 0.75, '#d5c79e', 0.28);
+        }
+      }
+      for (const cy of [shaftTop, clockY + 39, clockY - 39, belfryTop]) {
+        for (let x = left - 5; x <= right + 5; x += 4.5) addDot(x, cy, 1.1, '#ffe4a3', 0.78);
+      }
+      for (const tx of [left - 2, right + 2]) {
+        for (let y = belfryTop; y >= belfryTop - 20; y -= 4.5) addDot(tx, y, 1.0, '#f7deb0', 0.65);
+      }
+      const tiers = [
+        { y0: belfryTop, y1: 528, w0: shaftW / 2 + 4, w1: 15 },
+        { y0: 528, y1: 498, w0: 18, w1: 6 },
+        { y0: 498, y1: spireTipY, w0: 5, w1: 0.5 },
+      ];
+      for (const tr of tiers) {
+        const steps = Math.max(6, Math.round((tr.y0 - tr.y1) / 4.2));
+        for (let i = 0; i <= steps; i++) {
+          const p = i / steps;
+          const y = lerp(tr.y0, tr.y1, p);
+          const hw = lerp(tr.w0, tr.w1, p);
+          addDot(bx - hw, y, 1.1, '#ffe5a6', 0.76);
+          addDot(bx + hw, y, 1.1, '#ffe5a6', 0.76);
+          if (i % 3 === 0 && hw > 3) {
+            for (let x = bx - hw + 5; x < bx + hw - 3; x += 6) addDot(x, y, 0.7, '#d9c48c', 0.34);
+          }
+        }
+      }
+      for (let y = shaftTop + 14; y < HORIZON_Y - 12; y += 14) {
+        for (const ox of [-21, -7, 7, 21]) {
+          if (rng() < 0.7) addDot(bx + ox, y, 1.05, '#ffe099', 0.35 + rng() * 0.35, 0.15);
+        }
+      }
+      beacons.push({ x: bx, y: spireTipY, phase: 0.4 });
+      return { dots, beacons, buildings, clockX: bx, clockY, clockR: 29 };
+    })();
+
+    // ---------- Sample Text into Glitter Particles ----------
+    function sampleTextParticles(text, opts) {
+      const {
+        font, x, y, maxW = W - 90, step = 4, seed = 1,
+        palette = ['#ffd76e', '#ffeeb3', '#f2a83b', '#ffffff'],
+        jitter = 1.6, fallScale = 1.0, sizeMin = 1.0, sizeMax = 2.6,
+      } = opts;
+
+      const tmp = document.createElement('canvas');
+      tmp.width = W;
+      tmp.height = HORIZON_Y;
+      const tctx = tmp.getContext('2d');
+      tctx.fillStyle = '#fff';
+      tctx.font = font;
+      tctx.textAlign = 'center';
+      tctx.textBaseline = 'middle';
+      tctx.fillText(text, x, y, maxW);
+
+      const renderedW = Math.min(tctx.measureText(text).width, maxW);
+      const minX = Math.max(0, Math.floor(x - renderedW / 2 - 40));
+      const maxX = Math.min(W, Math.ceil(x + renderedW / 2 + 40));
+      const minY = Math.max(0, Math.floor(y - 160));
+      const maxY = Math.min(HORIZON_Y, Math.ceil(y + 160));
+
+      const data = tctx.getImageData(0, 0, W, HORIZON_Y).data;
+      const rng = mulberry32(seed);
+      const pts = [];
+
+      for (let py = minY; py < maxY; py += step) {
+        for (let px = minX; px < maxX; px += step) {
+          if (data[(py * W + px) * 4 + 3] > 110) {
+            if (rng() > 0.78) continue;
+            const normX = renderedW > 0 ? clamp((px - (x - renderedW / 2)) / renderedW) : 0.5;
+            pts.push({
+              x: px + (rng() - 0.5) * jitter,
+              y: py + (rng() - 0.5) * jitter,
+              nx: normX,
+              r: lerp(sizeMin, sizeMax, rng()),
+              color: palette[Math.floor(rng() * palette.length)],
+              phase: rng() * Math.PI * 2,
+              twinkleSpd: 3.5 + rng() * 6.5,
+              fallDelay: rng() * 1.15 + (1 - clamp((py - (y - 90)) / 180)) * 0.45,
+              fallVx: (rng() - 0.5) * 26,
+              fallG: (185 + rng() * 240) * fallScale,
+              fallV0: (10 + rng() * 65) * fallScale,
+              trailLen: 12 + rng() * 28,
+              bright: rng() < 0.14 ? 1 : 0,
+            });
+          }
+        }
+      }
+      return pts;
+    }
+
+    const countdownGlyphs = {};
+    for (let d = 1; d <= 5; d++) {
+      countdownGlyphs[d] = sampleTextParticles(String(d), {
+        font: `700 225px ${SERIF_FONT}`, x: 825, y: 255, step: 5, seed: 500 + d * 37,
+        palette: ['#ffd463', '#fff0ba', '#e99f2c', '#ffffff'], jitter: 2.2, sizeMin: 1.2, sizeMax: 3.1,
+      });
+    }
+
+    const titlePts = sampleTextParticles(CONFIG.title, {
+      font: `700 104px ${SERIF_FONT}`, x: 540, y: 222, maxW: 960, step: 4, seed: 202711,
+      palette: ['#ffffff', '#e6eeff', '#c9d6f0', '#ffecc7', '#dbe4f8'], jitter: 1.5, sizeMin: 1.0, sizeMax: 2.45, fallScale: 0.95,
+    });
+
+    const yearPts = sampleTextParticles(CONFIG.year, {
+      font: `700 248px ${SERIF_FONT}`, x: 540, y: 404, maxW: 960, step: 5, seed: 202722,
+      palette: ['#ffd259', '#ffea9f', '#f4a428', '#fff7d9', '#f7be3d'], jitter: 2.1, sizeMin: 1.25, sizeMax: 3.1, fallScale: 1.08,
+    });
+
+    const sweetyPts = sampleTextParticles(CONFIG.wishName, {
+      font: `italic 700 132px ${SCRIPT_FONT}`, x: 540, y: 572, maxW: 820, step: 4, seed: 202733,
+      palette: ['#ffb6c9', '#ffd8c4', '#ff8fb1', '#fff0f4', '#f7b29c'], jitter: 1.6, sizeMin: 1.05, sizeMax: 2.55, fallScale: 0.9,
+    });
+
+    const heartSparks = (() => {
+      const rng = mulberry32(772027);
+      const arr = [];
+      for (let i = 0; i < 16; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        arr.push({
+          x: 540 + side * (225 + rng() * 115) + (rng() - 0.5) * 30,
+          y: 568 + (rng() - 0.5) * 95,
+          size: 4.8 + rng() * 6.5,
+          phase: rng() * Math.PI * 2,
+          driftY: 14 + rng() * 20,
+          delay: rng() * 1.4,
+          col: rng() < 0.5 ? '#ff9ebb' : '#ffd9a8',
+        });
+      }
+      return arr;
+    })();
+
+    // ---------- Firework Shells ----------
+    function makeShell({ t0, x, y, life = 2.2, count = 120, speedMin = 90, speedMax = 290, gravity = 115, drag = 1.45, colors = ['#ffd259', '#ffea9f', '#fff'], seed = 1, kind = 'bloom' }) {
+      const rng = mulberry32(seed);
+      const sparks = [];
+      for (let i = 0; i < count; i++) {
+        const ang = kind === 'ring' ? (i / count) * Math.PI * 2 + (rng() - 0.5) * 0.08 : rng() * Math.PI * 2;
+        const spd = kind === 'ring' ? lerp(speedMax * 0.85, speedMax, rng()) : lerp(speedMin, speedMax, Math.pow(rng(), 0.42));
+        sparks.push({
+          vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
+          color: colors[Math.floor(rng() * colors.length)],
+          size: 1.5 + rng() * 2.4, life: life * (0.72 + rng() * 0.36),
+          twinkle: rng() * Math.PI * 2, crackles: rng() < 0.28,
+        });
+      }
+      return { t0, x, y, life, gravity, drag, sparks, mainColor: colors[0] };
+    }
+
+    const shellSpecs = [
+      makeShell({ t0: 0.0,  x: 540, y: 315, life: 3.1, count: 230, speedMin: 45, speedMax: 390, gravity: 108, drag: 1.28, colors: ['#ffd966', '#fff2be', '#f7a928', '#ffcf48', '#fff'], seed: 101 }),
+      makeShell({ t0: 0.06, x: 540, y: 315, life: 2.3, count: 80,  speedMin: 165, speedMax: 245, gravity: 78, drag: 1.4, colors: ['#fff7d4', '#ffd35e', '#f2a43b'], seed: 102, kind: 'ring' }),
+      makeShell({ t0: 0.55, x: 350, y: 270, life: 2.1, count: 92,  speedMin: 35, speedMax: 215, gravity: 96, drag: 1.48, colors: ['#ff4f6d', '#ff9db0', '#fff'], seed: 201 }),
+      makeShell({ t0: 0.65, x: 730, y: 265, life: 2.1, count: 92,  speedMin: 35, speedMax: 215, gravity: 96, drag: 1.48, colors: ['#42f59e', '#b5ffe0', '#fff'], seed: 202 }),
+      makeShell({ t0: 0.78, x: 430, y: 420, life: 2.0, count: 84,  speedMin: 35, speedMax: 195, gravity: 94, drag: 1.5, colors: ['#4ec5ff', '#c9efff', '#fff'], seed: 203 }),
+      makeShell({ t0: 0.88, x: 660, y: 425, life: 2.0, count: 84,  speedMin: 35, speedMax: 195, gravity: 94, drag: 1.5, colors: ['#c26bff', '#ebd0ff', '#fff'], seed: 204 }),
+      makeShell({ t0: 1.0,  x: 540, y: 205, life: 2.1, count: 90,  speedMin: 30, speedMax: 205, gravity: 90, drag: 1.46, colors: ['#ffca3a', '#fff1b5', '#ff924c'], seed: 205 }),
+      makeShell({ t0: 1.12, x: 255, y: 390, life: 2.0, count: 78,  speedMin: 30, speedMax: 175, gravity: 92, drag: 1.52, colors: ['#ff66b2', '#ffc7e2', '#fff'], seed: 206 }),
+      makeShell({ t0: 2.35, x: 185, y: 220, life: 2.2, count: 90,  speedMin: 30, speedMax: 195, gravity: 95, drag: 1.5, colors: ['#ff5c7a', '#ffd1dc', '#fff'], seed: 301 }),
+      makeShell({ t0: 2.65, x: 905, y: 215, life: 2.2, count: 90,  speedMin: 30, speedMax: 195, gravity: 95, drag: 1.5, colors: ['#42f59b', '#c4ffe1', '#fff'], seed: 302 }),
+      makeShell({ t0: 3.10, x: 145, y: 430, life: 2.1, count: 82,  speedMin: 28, speedMax: 170, gravity: 92, drag: 1.52, colors: ['#52baff', '#c4e8ff', '#fff'], seed: 303 }),
+      makeShell({ t0: 3.45, x: 935, y: 425, life: 2.1, count: 82,  speedMin: 28, speedMax: 170, gravity: 92, drag: 1.52, colors: ['#ff7eb6', '#ffd1e6', '#fff'], seed: 304 }),
+      makeShell({ t0: 3.95, x: 350, y: 140, life: 2.2, count: 88,  speedMin: 30, speedMax: 185, gravity: 95, drag: 1.48, colors: ['#ffd45c', '#fff2be', '#ffa62b'], seed: 305 }),
+      makeShell({ t0: 4.30, x: 745, y: 135, life: 2.2, count: 88,  speedMin: 30, speedMax: 185, gravity: 95, drag: 1.48, colors: ['#b76eff', '#ebd1ff', '#fff'], seed: 306 }),
+      makeShell({ t0: 4.85, x: 860, y: 585, life: 2.0, count: 78,  speedMin: 25, speedMax: 165, gravity: 90, drag: 1.5, colors: ['#ff9e44', '#ffe1be', '#fff'], seed: 307 }),
+      makeShell({ t0: 5.15, x: 235, y: 585, life: 2.0, count: 78,  speedMin: 25, speedMax: 165, gravity: 90, drag: 1.5, colors: ['#4ef2ea', '#ccfffa', '#fff'], seed: 308 }),
+      makeShell({ t0: 5.65, x: 540, y: 165, life: 2.3, count: 110, speedMin: 35, speedMax: 230, gravity: 98, drag: 1.42, colors: ['#ffd86b', '#ffb8cf', '#fff7e0'], seed: 309 }),
+    ];
+
+    const rocketSparks = (() => {
+      const rng = mulberry32(442027);
+      const arr = [];
+      for (let i = 0; i < 90; i++) {
+        arr.push({
+          birth: rng() * 0.96, offX: (rng() - 0.5) * 20, vx: (rng() - 0.5) * 34,
+          vy: 30 + rng() * 90, life: 0.25 + rng() * 0.42, r: 1.0 + rng() * 2.1,
+          col: rng() < 0.5 ? '#ffe79e' : (rng() < 0.8 ? '#ffbe47' : '#ffffff'),
+        });
+      }
+      return arr;
+    })();
+
+    function drawSpark(c, x, y, r, color, alpha) {
+      if (alpha <= 0.01) return;
+      c.globalAlpha = clamp(alpha);
+      c.fillStyle = color;
+      c.beginPath();
+      c.arc(x, y, r, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    function drawMiniHeart(c, x, y, s, color, alpha) {
+      if (alpha <= 0.01) return;
+      c.save();
+      c.globalAlpha = clamp(alpha);
+      c.fillStyle = color;
+      c.translate(x, y);
+      c.beginPath();
+      c.moveTo(0, s * 0.35);
+      c.bezierCurveTo(-s, -s * 0.25, -s * 0.6, -s * 0.95, 0, -s * 0.42);
+      c.bezierCurveTo(s * 0.6, -s * 0.95, s, -s * 0.25, 0, s * 0.35);
+      c.fill();
+      c.restore();
+    }
+
+    function sparkPos(sh, sp, age) {
+      const factor = (1 - Math.exp(-sh.drag * age)) / sh.drag;
+      return { x: sh.x + sp.vx * factor, y: sh.y + sp.vy * factor + 0.325 * sh.gravity * age * age };
+    }
+
+    function getCodeLines(cd) {
+      const cdList = cd === 5 ? '[5, 4, 3, 2, 1]' : '[3, 2, 1]';
+      return [
+        `# ${CONFIG.brandLabel} •
